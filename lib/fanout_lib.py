@@ -69,6 +69,12 @@ class Config:
     GUSSET_H: float = 14.0
     SCREW_D: float = 4.5
     SLOT_TRAVEL: float = 4.0
+    # dolne mocowanie: "pocket" = wpuszczone kieszenie w półce nad grzebieniem (nie poszerza części),
+    #                  "ears"   = uszy po bokach grzebienia
+    BOTTOM_MOUNT: str = "pocket"
+    POCKET_FLOOR: float = 6.0   # grubość dna kieszeni (to dociska wkręt)
+    HEAD_D: float = 9.5         # łeb wkrętu M4 / 4,2 (pan head ~8 mm) + luz
+    POCKET_INSET: float = 16.0  # odległość środka kieszeni od krawędzi grzebienia
 
     # --- logo ---
     LOGO: str = "whis.li"
@@ -172,6 +178,17 @@ def build(c: Config):
         bar -= Pos(xc, c.COMB_H, deck_z + aux_h) * Rot(45, 0, 0) * Box(aux_w, 2.0, 2.0)
     part += bar
 
+    # --- kieszenie montażowe nad grzebieniem ---
+    pockets = []
+    if c.BOTTOM_MOUNT == "pocket":
+        py = y_fan0 + c.HEAD_D / 2 + 0.6
+        pockets = [(xr_bar - c.POCKET_INSET, py), (xl_bar + c.POCKET_INSET, py)]
+    p_hx = c.SLOT_TRAVEL + c.HEAD_D / 2          # pół-wymiary kieszeni
+    p_hy = c.HEAD_D / 2
+
+    def hits_pocket(x, y, margin):
+        return any(abs(x - px) < p_hx + margin and abs(y - py) < p_hy + margin for px, py in pockets)
+
     # --- wypustki ---
     peg_h = comb_top - deck_z
     peg_rows = []
@@ -203,6 +220,8 @@ def build(c: Config):
         row = []
         for b in bounds:
             x = bx(b, y)
+            if hits_pocket(x, y, c.PEG_L / 2 + 0.5):
+                continue
             dy = 0.5
             ang = -math.degrees(math.atan2(bx(b, y + dy) - x, dy))
             peg = Box(c.PEG_W, c.PEG_L, peg_h)
@@ -246,14 +265,26 @@ def build(c: Config):
             e += Pos(0, gy, 0) * extrude(Plane.XZ * tri, amount=c.GUSSET_T / 2, both=True)
         return e, slot
 
-    ears = [(xr_bar, 1, c.EAR_H / 2, lambda y: xr_bar if y <= y_fan0 else edge_r(y)),
-            (-xl_bar, -1, c.EAR_H / 2, lambda y: -xl_bar if y <= y_fan0 else -edge_l(y)),
-            (c.SADDLE_W / 2, 1, yc_s, lambda y: c.SADDLE_W / 2),
+    ears = [] if pockets else [
+            (xr_bar, 1, c.EAR_H / 2, lambda y: xr_bar if y <= y_fan0 else edge_r(y)),
+            (-xl_bar, -1, c.EAR_H / 2, lambda y: -xl_bar if y <= y_fan0 else -edge_l(y))]
+    ears += [(c.SADDLE_W / 2, 1, yc_s, lambda y: c.SADDLE_W / 2),
             (c.SADDLE_W / 2, -1, yc_s, lambda y: c.SADDLE_W / 2)]
     for cx_in, sx, yc, bfn in ears:
         e, slot = ear(cx_in, sx, yc, bfn)
         part += e
         part -= slot
+
+    for px, py in pockets:
+        top = deck_z + 1
+        part -= Pos(px, py, c.POCKET_FLOOR + (top - c.POCKET_FLOOR) / 2) * (
+            Box(2 * c.SLOT_TRAVEL, c.HEAD_D, top - c.POCKET_FLOOR)
+            + Pos(-c.SLOT_TRAVEL, 0, 0) * Cylinder(c.HEAD_D / 2, top - c.POCKET_FLOOR)
+            + Pos(c.SLOT_TRAVEL, 0, 0) * Cylinder(c.HEAD_D / 2, top - c.POCKET_FLOOR))
+        part -= Pos(px, py, c.POCKET_FLOOR / 2) * (
+            Box(2 * c.SLOT_TRAVEL, c.SCREW_D, c.POCKET_FLOOR + 2)
+            + Pos(-c.SLOT_TRAVEL, 0, 0) * Cylinder(c.SCREW_D / 2, c.POCKET_FLOOR + 2)
+            + Pos(c.SLOT_TRAVEL, 0, 0) * Cylinder(c.SCREW_D / 2, c.POCKET_FLOOR + 2))
 
     info = dict(comb_top=comb_top, deck_z=deck_z, peg_h=peg_h, tooth_min=c.PITCH - ch_d,
                 n_wires=n_wires, peg_rows=peg_rows, W=xr_bar - xl_bar, aux=aux)
